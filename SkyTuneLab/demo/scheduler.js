@@ -1,4 +1,4 @@
-//
+﻿//
 // scheduler.js — SkyTuneLab 调度核心（纯逻辑，无 DOM / 无音频）
 // 浏览器与 Node 共用；与 Swift/ObjC 版同一算法。
 //
@@ -119,6 +119,8 @@
       if (onTime > this.songTime) break;
       this.samples.push({ pitch: note.pitch, isOn: true, late: this.songTime - onTime });
       if (this.activeOff.has(note.pitch)) {
+        var cutOff = this.activeOff.get(note.pitch);
+        this.samples.push({ pitch: note.pitch, isOn: false, late: this.songTime - cutOff });
         this.activeOff.delete(note.pitch);
         res.noteOffs.push(note.pitch);
       }

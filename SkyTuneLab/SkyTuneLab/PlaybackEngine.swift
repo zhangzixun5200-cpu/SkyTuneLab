@@ -206,7 +206,10 @@ final class PlaybackEngine: NSObject, ObservableObject {
             let onTime = score.seconds(forTicks: note.tick, speed: 1.0)
             if onTime > songTime { break }
             samples.append((note.pitch, true, songTime - onTime))
-            if activeOffTime[note.pitch] != nil { noteOff(note.pitch) }
+            if let cutOff = activeOffTime[note.pitch] {
+                samples.append((note.pitch, false, songTime - cutOff))
+                noteOff(note.pitch)
+            }
             noteOn(note.pitch, velocity: note.velocity)
             let offTime = score.seconds(forTicks: note.tick + max(note.duration, 1), speed: 1.0)
             activeOffTime[note.pitch] = offTime
