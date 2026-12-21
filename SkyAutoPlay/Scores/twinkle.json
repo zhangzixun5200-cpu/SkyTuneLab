@@ -1,0 +1,22 @@
+{
+  "title": "小星星 (Twinkle Twinkle Little Star)",
+  "ppq": 480,
+  "tempo": 120,
+  "instrument": "piano",
+  "notes": [
+    { "pitch": 60, "tick": 0,    "duration": 480, "velocity": 90 },
+    { "pitch": 60, "tick": 480,  "duration": 480, "velocity": 88 },
+    { "pitch": 67, "tick": 960,  "duration": 480, "velocity": 90 },
+    { "pitch": 67, "tick": 1440, "duration": 480, "velocity": 88 },
+    { "pitch": 69, "tick": 1920, "duration": 480, "velocity": 90 },
+    { "pitch": 69, "tick": 2400, "duration": 480, "velocity": 88 },
+    { "pitch": 67, "tick": 2880, "duration": 960, "velocity": 90 },
+    { "pitch": 65, "tick": 3840, "duration": 480, "velocity": 88 },
+    { "pitch": 65, "tick": 4320, "duration": 480, "velocity": 90 },
+    { "pitch": 64, "tick": 4800, "duration": 480, "velocity": 88 },
+    { "pitch": 64, "tick": 5280, "duration": 480, "velocity": 90 },
+    { "pitch": 62, "tick": 5760, "duration": 480, "velocity": 88 },
+    { "pitch": 62, "tick": 6240, "duration": 480, "velocity": 90 },
+    { "pitch": 60, "tick": 6720, "duration": 960, "velocity": 90 }
+  ]
+}

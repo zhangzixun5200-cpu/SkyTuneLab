@@ -1,0 +1,9 @@
+Package: com.skyautoplay.tweak
+Name: SkyAutoPlay
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: iOS《光·遇》自动弹琴：内置/导入 JSON 与 MIDI 曲谱，按音符与节奏自动演奏，支持开始/暂停/停止与 0.25x–4x 速度调节，含权限告知与使用边界提示。
+Maintainer: SkyAutoPlay
+Author: SkyAutoPlay
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000) | libsubstitute (>= 0.5)

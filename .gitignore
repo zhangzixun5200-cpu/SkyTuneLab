@@ -1,0 +1,24 @@
+# build / packaging artifacts
+**/build/
+**/Payload/
+**/*.ipa
+**/*.deb
+**/packages/
+**/DerivedData/
+
+# local junk
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# IDE / editor
+.vscode/
+.idea/
+xcuserdata/
+
+# WorkBuddy local state (do not push)
+.workbuddy/
+
+# local github token (never commit)
+.gh_token

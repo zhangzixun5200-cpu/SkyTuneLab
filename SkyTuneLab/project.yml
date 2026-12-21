@@ -1,0 +1,35 @@
+name: SkyTuneLab
+options:
+  bundleIdPrefix: com.skytunelab
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+targets:
+  SkyTuneLab:
+    type: application
+    platform: iOS
+    sources:
+      - path: SkyTuneLab
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.skytunelab.app
+        PRODUCT_NAME: SkyTuneLab
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SkyTuneLab
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  SkyTuneLab:
+    build:
+      targets:
+        SkyTuneLab: all
+    run:
+      config: Debug
+    archive:
+      config: Release

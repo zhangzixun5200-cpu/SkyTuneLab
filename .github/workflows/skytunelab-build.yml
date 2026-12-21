@@ -1,0 +1,48 @@
+name: Build SkyTuneLab
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "SkyTuneLab/**"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: SkyTuneLab
+        run: xcodegen generate
+
+      - name: Build (unsigned, device)
+        working-directory: SkyTuneLab
+        run: |
+          xcodebuild \
+            -project SkyTuneLab.xcodeproj \
+            -scheme SkyTuneLab \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: SkyTuneLab
+        run: |
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SkyTuneLab.app Payload/
+          zip -r SkyTuneLab-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyTuneLab-ipa
+          path: SkyTuneLab/SkyTuneLab-unsigned.ipa

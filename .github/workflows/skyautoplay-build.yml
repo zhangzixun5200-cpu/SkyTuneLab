@@ -1,0 +1,45 @@
+name: Build SkyAutoPlay
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "SkyAutoPlay/**"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install ldid xz
+
+      - name: Install Theos
+        run: |
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+          echo "$HOME/theos/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch iOS SDKs
+        run: |
+          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          mkdir -p "$THEOS/sdks"
+          # 形态 A：仓库里是 .sdk.tar.xz
+          cp "$RUNNER_TEMP/sdks"/iPhoneOS*.sdk.tar.xz "$THEOS/sdks/" 2>/dev/null || true
+          for f in "$THEOS"/sdks/iPhoneOS*.sdk.tar.xz; do
+            [ -e "$f" ] && tar -xf "$f" -C "$THEOS/sdks/"
+          done
+          # 形态 B：仓库里直接是 .sdk 目录
+          cp -R "$RUNNER_TEMP/sdks"/iPhoneOS*.sdk "$THEOS/sdks/" 2>/dev/null || true
+          ls -la "$THEOS/sdks" | head -20
+
+      - name: Build deb
+        working-directory: SkyAutoPlay/Tweak
+        run: make package
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyAutoPlay-deb
+          path: SkyAutoPlay/Tweak/packages/*.deb

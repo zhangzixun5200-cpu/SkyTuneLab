@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkyTuneLab · 运行原理演示</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         margin: 0; padding: 18px; background:#111; color:#eee; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color:#999; font-size:12px; margin-bottom:14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  button { font-size:14px; padding:8px 14px; border-radius:8px; border:none; cursor:pointer;
+           background:#2d6cdf; color:#fff; }
+  button.sec { background:#333; }
+  button:active { transform:translateY(1px); }
+  .keys { display:flex; gap:2px; background:#000; padding:4px; border-radius:8px; }
+  .key { flex:1; height:64px; border-radius:4px; background:#ddd; color:#111; font-size:10px;
+         display:flex; align-items:center; justify-content:center; user-select:none; transition:background .05s; }
+  .key.on { background:#2d6cdf; color:#fff; }
+  .status { font-family: ui-monospace, Menlo, monospace; font-size:12px; color:#9fd; margin:10px 0; white-space:pre-wrap; }
+  textarea { width:100%; height:120px; background:#0b0b0b; color:#9f9; border:1px solid #333;
+             border-radius:8px; padding:8px; font-family: ui-monospace, Menlo, monospace; font-size:11px; box-sizing:border-box; }
+  pre { background:#0b0b0b; border:1px solid #222; border-radius:8px; padding:10px; font-size:11px;
+        max-height:220px; overflow:auto; white-space:pre-wrap; }
+  label { font-size:12px; color:#bbb; }
+  input[type=range] { flex:1; }
+  .flow { font-size:12px; color:#aaa; line-height:1.7; background:#161616; border:1px solid #222;
+          border-radius:8px; padding:10px; margin-bottom:14px; }
+</style>
+</head>
+<body>
+  <h1>SkyTuneLab · 运行原理演示</h1>
+  <div class="sub">纯浏览器运行 · 不接触《光·遇》 · 与 Swift App 同一套调度算法</div>
+
+  <div class="flow">
+    运行流程：<br>
+    ① 曲谱(JSON) → ② 解析成音符列表并按 tick 排序 → ③ 每帧(rAF)：<code>songTime += Δt × speed</code><br>
+    → ④ 对每个音符算它的曲谱时刻 <code>onTime = tick/ppq ÷ (tempo/60)</code>（与速度无关）<br>
+    → ⑤ 当 <code>songTime ≥ onTime</code> 触发 note-on（发声/高亮），到达 <code>offTime</code> 触发 note-off。<br>
+    速度只改变 songTime 的流速，不改音符时刻 → 不会重复乘速度。
+  </div>
+
+  <div class="row">
+    <button id="playBtn">▶ 播放</button>
+    <button id="stopBtn" class="sec">⏹ 停止</button>
+    <button id="testBtn" class="sec">自测（不发声，秒出报告）</button>
+  </div>
+  <div class="row">
+    <label>速度</label>
+    <input id="speed" type="range" min="0.25" max="4" step="0.05" value="1">
+    <span id="speedVal" style="font-family:monospace">1.00x</span>
+  </div>
+
+  <div class="keys" id="keys"></div>
+
+  <div class="status" id="status">状态：待机</div>
+
+  <div class="row">
+    <label>曲谱 JSON（可粘贴自己的）：</label>
+  </div>
+  <textarea id="scoreText"></textarea>
+  <div class="row">
+    <button id="loadBtn" class="sec">载入这段 JSON</button>
+  </div>
+
+  <div style="font-size:12px;color:#bbb;margin:6px 0;">事件日志</div>
+  <pre id="log"></pre>
+  <div style="font-size:12px;color:#bbb;margin:6px 0;">自测报告</div>
+  <pre id="report">（点“自测”后显示）</pre>
+
+<script src="scheduler.js"></script>
+<script>
+(function () {
+  var basePitch = 60, keyCount = 15;
+  var core = null;
+  var rafId = null;
+  var audioCtx = null;
+  var voices = new Map();
+  var logEl = document.getElementById('log');
+  var reportEl = document.getElementById('report');
+  var statusEl = document.getElementById('status');
+  var playBtn = document.getElementById('playBtn');
+  var speedInput = document.getElementById('speed');
+  var speedVal = document.getElementById('speedVal');
+  var scoreText = document.getElementById('scoreText');
+
+  var TWINKLE = {
+    title: "小星星（内置）", ppq: 480, tempo: 120, instrument: "piano",
+    notes: [
+      {pitch:60,tick:0,duration:480,velocity:90},{pitch:60,tick:480,duration:480,velocity:90},
+      {pitch:67,tick:960,duration:480,velocity:90},{pitch:67,tick:1440,duration:480,velocity:90},
+      {pitch:69,tick:1920,duration:480,velocity:90},{pitch:69,tick:2400,duration:480,velocity:90},
+      {pitch:67,tick:2880,duration:960,velocity:90},{pitch:65,tick:3840,duration:480,velocity:90},
+      {pitch:65,tick:4320,duration:480,velocity:90},{pitch:64,tick:4800,duration:480,velocity:90},
+      {pitch:64,tick:5280,duration:480,velocity:90},{pitch:62,tick:5760,duration:480,velocity:90},
+      {pitch:62,tick:6240,duration:480,velocity:90},{pitch:60,tick:6720,duration:960,velocity:90}
+    ]
+  };
+  scoreText.value = JSON.stringify(TWINKLE, null, 2);
+
+  var names = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  function noteName(p) {
+    var i = ((p % 12) + 12) % 12;
+    var oct = Math.floor(p / 12) - 1;
+    return names[i] + oct;
+  }
+
+  // 建键盘
+  var keysBox = document.getElementById('keys');
+  for (var i = 0; i < keyCount; i++) {
+    var d = document.createElement('div');
+    d.className = 'key';
+    d.id = 'k' + (basePitch + i);
+    d.textContent = noteName(basePitch + i);
+    keysBox.appendChild(d);
+  }
+  function setKey(pitch, on) {
+    var el = document.getElementById('k' + pitch);
+    if (el) el.classList.toggle('on', on);
+  }
+  function clearKeys() {
+    for (var i = 0; i < keyCount; i++) setKey(basePitch + i, false);
+  }
+
+  function log(line) {
+    logEl.textContent = (line + '\n' + logEl.textContent).split('\n').slice(0, 80).join('\n');
+  }
+
+  // ---- WebAudio 发声 ----
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function playNote(pitch, velocity) {
+    if (!audioCtx) return;
+    var t = audioCtx.currentTime;
+    var osc = audioCtx.createOscillator();
+    var g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 440 * Math.pow(2, (pitch - 69) / 12);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.16 * (velocity / 127), t + 0.01);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(t);
+    voices.set(pitch, { osc: osc, g: g });
+  }
+  function stopNote(pitch) {
+    var v = voices.get(pitch);
+    if (!v || !audioCtx) { voices.delete(pitch); return; }
+    var t = audioCtx.currentTime;
+    try {
+      v.g.gain.cancelScheduledValues(t);
+      v.g.gain.setValueAtTime(v.g.gain.value, t);
+      v.g.gain.linearRampToValueAtTime(0, t + 0.08);
+      v.osc.stop(t + 0.1);
+    } catch (e) {}
+    voices.delete(pitch);
+  }
+  function allNotesOff() {
+    voices.forEach(function (_v, p) { stopNote(p); });
+    voices.clear();
+  }
+
+  function nowSec() { return performance.now() / 1000; }
+
+  function stopPlayback(cancelRafOnly) {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (!cancelRafOnly && core) {
+      var rel = core.stop();
+      rel.forEach(function (p) { stopNote(p); setKey(p, false); clearKeys(); });
+    }
+  }
+
+  var lastStatus = { progress: 0, tick: 0 };
+
+  function handleResult(r, now) {
+    for (var i = 0; i < r.noteOffs.length; i++) {
+      var p = r.noteOffs[i];
+      stopNote(p); setKey(p, false);
+      log('[t=' + now.toFixed(3) + 's] OFF ' + p + ' (' + noteName(p) + ')');
+    }
+    for (var j = 0; j < r.noteOns.length; j++) {
+      var o = r.noteOns[j];
+      playNote(o.pitch, o.velocity); setKey(o.pitch, true);
+      log('[t=' + now.toFixed(3) + 's] ON  ' + o.pitch + ' (' + noteName(o.pitch) + ')');
+    }
+    lastStatus.progress = r.progress;
+    lastStatus.tick = r.tick;
+  }
+
+  function updateStatus() {
+    if (!core) return;
+    statusEl.textContent =
+      '状态：' + core.state +
+      '   速度：' + core.speed.toFixed(2) + 'x' +
+      '   进度：' + Math.round(lastStatus.progress * 100) + '%' +
+      '   tick：' + lastStatus.tick +
+      '   songTime：' + core.songTime.toFixed(3) + 's';
+  }
+
+  function frame() {
+    if (!core || core.state !== 'playing') { rafId = null; return; }
+    var now = nowSec();
+    var r = core.advance(now);
+    handleResult(r, now);
+    updateStatus();
+    if (r.finished) {
+      rafId = null;
+      playBtn.textContent = '▶ 播放';
+      log('—— 完成 ——');
+      return;
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function currentScore() {
+    try { return SkyCore.parseScoreJSON(scoreText.value); }
+    catch (e) { log('JSON 解析失败: ' + e.message); return null; }
+  }
+
+  playBtn.onclick = function () {
+    if (core && core.state === 'playing') {
+      var rel = core.pause();
+      rel.forEach(function (p) { stopNote(p); setKey(p, false); });
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      playBtn.textContent = '▶ 继续';
+      updateStatus();
+      log('—— 暂停 ——');
+      return;
+    }
+    if (core && core.state === 'paused') {
+      core.resume(nowSec());
+      playBtn.textContent = '⏸ 暂停';
+      rafId = requestAnimationFrame(frame);
+      log('—— 继续 ——');
+      return;
+    }
+    // 新开始
+    var s = currentScore();
+    if (!s) return;
+    ensureAudio();
+    core = new SkyCore.PlaybackCore(s);
+    core.setSpeed(parseFloat(speedInput.value), 0);
+    core.start(nowSec());
+    playBtn.textContent = '⏸ 暂停';
+    rafId = requestAnimationFrame(frame);
+    log('—— 开始：' + s.title + '（' + s.notes.length + ' 音符）——');
+  };
+
+  document.getElementById('stopBtn').onclick = function () {
+    allNotesOff(); clearKeys();
+    if (core) { core.stop(); }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    playBtn.textContent = '▶ 播放';
+    lastStatus.progress = 0; lastStatus.tick = 0;
+    updateStatus();
+    log('—— 停止 ——');
+  };
+
+  document.getElementById('loadBtn').onclick = function () {
+    var s = currentScore();
+    if (!s) return;
+    core = new SkyCore.PlaybackCore(s);
+    core.setSpeed(parseFloat(speedInput.value), 0);
+    lastStatus.progress = 0; lastStatus.tick = 0;
+    playBtn.textContent = '▶ 播放';
+    updateStatus();
+    log('已载入：' + s.title + '（' + s.notes.length + ' 音符）');
+  };
+
+  speedInput.oninput = function () {
+    speedVal.textContent = parseFloat(speedInput.value).toFixed(2) + 'x';
+    if (core) {
+      core.setSpeed(parseFloat(speedInput.value), nowSec());
+      updateStatus();
+    }
+  };
+
+  // ---- 自测：用同一 PlaybackCore 做 60fps 合成时间推进，立即出报告 ----
+  document.getElementById('testBtn').onclick = function () {
+    var s = currentScore();
+    if (!s) return;
+    var sim = new SkyCore.PlaybackCore(s);
+    sim.setSpeed(1, 0);
+    sim.start(0);
+    var dt = 1 / 60, t = 0, ons = 0, offs = 0, guard = 0;
+    while (guard++ < 200000) {
+      t += dt;
+      var r = sim.advance(t);
+      ons += r.noteOns.length; offs += r.noteOffs.length;
+      if (r.finished) break;
+    }
+    var lates = sim.samples.map(function (x) { return x.late * 1000; });
+    var max = lates.length ? Math.max.apply(null, lates) : 0;
+    var avg = lates.length ? lates.reduce(function (a, b) { return a + b; }, 0) / lates.length : 0;
+    var total = sim.totalScoreSeconds();
+    reportEl.textContent =
+      '曲目：' + s.title + '（' + s.notes.length + ' 音符）\n' +
+      '时序事件：' + sim.samples.length + '（on ' + ons + ' / off ' + offs + '）\n' +
+      '平均触发延迟：' + avg.toFixed(1) + ' ms\n' +
+      '最大触发延迟：' + max.toFixed(1) + ' ms（≤16.7ms 为正常，1 帧）\n' +
+      '模拟耗时：' + t.toFixed(2) + ' s（理论 ' + total.toFixed(2) + ' s）\n' +
+      '判定：' + (max <= 16.7 + 0.5 ? '✅ 通过' : '⚠️ 延迟偏大');
+  };
+
+  // 初始化
+  core = new SkyCore.PlaybackCore(TWINKLE);
+  core.setSpeed(1, 0);
+  updateStatus();
+})();
+</script>
+</body>
+</html>
